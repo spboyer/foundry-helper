@@ -33,3 +33,5 @@ Thumbs.db
 
 # Docker
 *.tar
+foundry-claw/
+*.log
