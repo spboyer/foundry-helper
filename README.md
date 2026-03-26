@@ -178,11 +178,27 @@ The `tools_acl.yaml` gates every tool invocation:
 
 | Issue | Solution |
 |-------|----------|
-| `azd ai agent invoke` returns no text | This is a known `azd` CLI display issue. Test with `curl` against the `/openai/responses` endpoint instead. |
+| `azd ai agent invoke` returns no text | The Copilot SDK adapter's SSE streaming is truncated — `response.output_text.delta` events don't arrive. Use `curl` with `"stream": false` instead (see below). This is a known issue in `azure-ai-agentserver-copilot`. |
+| `Session not found` error on invoke | The Copilot SDK session expired. Use `--new-session --new-conversation` flags. |
 | `FOUNDRY_AGENT_ENDPOINT` conflict | Unset this shell variable if it points to another project: `unset FOUNDRY_AGENT_ENDPOINT` |
+| `enableHostedAgentVNext` 400 error | Your subscription must be allowlisted for the vNext private preview. See [Getting Access](https://github.com/microsoft/hosted-agents-vnext-private-preview). |
 | Remote build fails "write too long" | Ensure `.dockerignore` excludes `.git`, `.venv`, `infra`, etc. |
 | Container port mismatch | The adapter listens on port 8088 (via `DEFAULT_AD_PORT`). Don't change `EXPOSE` in Dockerfile. |
 | `azure-ai-agentserver-copilot` not on PyPI | Install from git source (see Dockerfile). |
+
+### Streaming Limitation
+
+The `azure-ai-agentserver-copilot` adapter has a known SSE streaming issue where `response.output_text.delta` events are not emitted through the Foundry gateway. The workaround is to use non-streaming requests:
+
+```bash
+ENDPOINT=$(azd env get-value AZURE_AI_PROJECT_ENDPOINT)
+TOKEN=$(az account get-access-token --resource https://ai.azure.com --query accessToken -o tsv)
+
+curl -sS -X POST "${ENDPOINT}/openai/responses?api-version=2025-05-15-preview" \
+  -H "Authorization: Bearer ${TOKEN}" \
+  -H "Content-Type: application/json" \
+  -d '{"input":"What is 2+2?","agent":{"name":"foundry-helper","type":"agent_reference"},"stream":false}'
+```
 
 ## Based On
 
