@@ -1,10 +1,10 @@
 # foundry-helper
 
-A Microsoft Foundry hosted agent powered by GitHub Copilot SDK, pre-loaded with [Azure Skills](https://github.com/microsoft/azure-skills) for managing Foundry projects, models, agents, and evaluations.
+A Microsoft Foundry hosted agent powered by the [GitHub Copilot SDK adapter](https://github.com/tonybaloney/azure-sdk-for-python/tree/agentserver-copilot/sdk/agentserver/azure-ai-agentserver-copilot), pre-loaded with [Azure Skills](https://github.com/microsoft/azure-skills) for managing Foundry projects, models, agents, and evaluations.
 
 ## What It Does
 
-This agent exposes the Foundry Responses API and uses the Copilot SDK with 20+ Azure skills and MCP servers (Azure MCP, Foundry MCP) to perform live Azure and Foundry operations:
+This agent runs as a **hosted agent on ADC (Azure Dev Compute)** via the Foundry Agent Service. It uses the Copilot SDK with 20+ Azure skills and MCP servers to perform live Azure and Foundry operations:
 
 - **Create and manage Foundry projects** — provision resources, configure connections
 - **Deploy and invoke agents** — containerize, push to ACR, register hosted agents
@@ -16,13 +16,13 @@ This agent exposes the Foundry Responses API and uses the Copilot SDK with 20+ A
 
 ```
 ┌─────────────────────────────────────────────────┐
-│            Foundry Agent Service                 │
+│         Foundry Agent Service (ADC)              │
 │                                                  │
 │  ┌────────────────────────────────────────────┐  │
 │  │  foundry-helper container                  │  │
 │  │                                            │  │
 │  │  CopilotAdapter (agentserver-copilot)      │  │
-│  │  ├── Copilot SDK session                   │  │
+│  │  ├── Copilot SDK session (port 8088)       │  │
 │  │  ├── Azure Skills (20+ skills)             │  │
 │  │  ├── Azure MCP Server (200+ tools)         │  │
 │  │  ├── Foundry MCP                           │  │
@@ -33,174 +33,160 @@ This agent exposes the Foundry Responses API and uses the Copilot SDK with 20+ A
 
 ## Prerequisites
 
-- Python 3.11+
-- Node.js 18+ (for MCP servers)
-- [Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-cli) (`az login`)
-- [Azure Developer CLI](https://learn.microsoft.com/azure/developer/azure-developer-cli/) (`azd auth login`)
-- Docker (for container builds)
-- GitHub authentication (`gh auth login` or `GITHUB_TOKEN`)
+- [Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-cli) — `az login`
+- [Azure Developer CLI](https://learn.microsoft.com/azure/developer/azure-developer-cli/) (v1.23+) — `azd auth login`
+- [azd AI agent extension](https://aka.ms/azd-ai-agent-docs):
+  ```bash
+  azd extension install azure.ai.agents
+  ```
+- Docker Desktop (running, for local builds)
+- A GitHub PAT token with Copilot access
 
-## Local Development
+## Quick Start — Deploy to Foundry
+
+### 1. Clone and configure
 
 ```bash
-# Install dependencies
-uv venv && source .venv/bin/activate
-uv pip install -r requirements.txt
+git clone <this-repo>
+cd foundry-helper
 
-# Configure environment
+# Set your GitHub token (required for Copilot SDK)
 cp .env.template .env
-# Edit .env with your settings
-
-# Run the agent
-python main.py
+# Edit .env and set GITHUB_TOKEN=ghp_...
 ```
 
-The server starts on `http://0.0.0.0:8088`.
+### 2. Initialize the agent project
 
-### Test with REST calls
-
-**Non-streaming:**
+If starting fresh (no existing Foundry project):
 ```bash
-curl -sS -H "Content-Type: application/json" \
-  -X POST http://localhost:8088/responses \
-  -d '{"input":"What AI models are available in Foundry?","stream":false}'
+azd ai agent init --src . --model gpt-4.1
 ```
 
-**Streaming (SSE):**
+Or point to an existing Foundry project:
 ```bash
-curl -N -H "Content-Type: application/json" \
-  -X POST http://localhost:8088/responses \
-  -d '{"input":"List my Foundry projects","stream":true}'
+azd ai agent init --src . --project-id <your-project-resource-id> --model-deployment gpt-4.1
 ```
 
-**Health checks:**
-```bash
-curl http://localhost:8088/liveness
-curl http://localhost:8088/readiness
-```
-
-## Docker Build
+### 3. Set GITHUB_TOKEN in azd environment
 
 ```bash
-docker build --platform linux/amd64 -t foundry-helper:latest .
+source .env
+azd env set GITHUB_TOKEN "$GITHUB_TOKEN"
 ```
 
-## Deploy to Azure
-
-### Using azd
+### 4. Deploy
 
 ```bash
 azd up
 ```
 
-### Manual Deployment to Foundry Agent Service
+This provisions: AI Services account → Foundry project → model deployment → ACR → capability host (ADC) → builds and pushes container → creates and starts the hosted agent.
 
-1. Build and push the container:
+### 5. Test
+
 ```bash
-az acr login --name <acr-name>
-docker build --platform linux/amd64 -t <acr-name>.azurecr.io/foundry-helper:latest .
-docker push <acr-name>.azurecr.io/foundry-helper:latest
+# Via azd CLI
+azd ai agent invoke "What can you help me with?"
+
+# Via curl (non-streaming)
+ENDPOINT=$(azd env get-value AZURE_AI_PROJECT_ENDPOINT)
+TOKEN=$(az account get-access-token --resource https://ai.azure.com --query accessToken -o tsv)
+
+curl -sS -X POST "${ENDPOINT}/openai/responses?api-version=2025-05-15-preview" \
+  -H "Authorization: Bearer ${TOKEN}" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "input": "What tools do you have?",
+    "agent": {"name": "foundry-helper", "type": "agent_reference"},
+    "stream": false
+  }'
 ```
 
-2. Register as a hosted agent:
-```python
-from azure.ai.projects import AIProjectClient
-from azure.ai.projects.models import (
-    ImageBasedHostedAgentDefinition,
-    ProtocolVersionRecord,
-    AgentProtocol,
-)
-from azure.identity import DefaultAzureCredential
+## Local Development
 
-client = AIProjectClient(
-    endpoint="https://<project>.services.ai.azure.com/api/projects/<name>",
-    credential=DefaultAzureCredential(),
-)
+```bash
+uv venv && source .venv/bin/activate
+uv pip install -r requirements.txt
+pip install "azure-ai-agentserver-copilot @ git+https://github.com/tonybaloney/azure-sdk-for-python.git@agentserver-copilot#subdirectory=sdk/agentserver/azure-ai-agentserver-copilot"
 
-agent = client.agents.create_version(
-    agent_name="foundry-helper",
-    definition=ImageBasedHostedAgentDefinition(
-        container_protocol_versions=[
-            ProtocolVersionRecord(protocol=AgentProtocol.RESPONSES, version="v1")
-        ],
-        cpu="1",
-        memory="2Gi",
-        image="<acr>.azurecr.io/foundry-helper:latest",
-        environment_variables={
-            "COPILOT_MODEL": "gpt-4.1",
-            "TOOL_ACL_PATH": "/app/tools_acl.yaml",
-        },
-    ),
-)
-print(f"Agent created: {agent.name} v{agent.version}")
+export GITHUB_TOKEN=ghp_...
+python main.py
+# Server starts on http://0.0.0.0:8088
+
+curl -sS -X POST http://localhost:8088/responses \
+  -H "Content-Type: application/json" \
+  -d '{"input":"Hello","stream":false}'
 ```
 
 ## Environment Variables
 
-| Variable | Default | Description |
-|----------|---------|-------------|
-| `COPILOT_MODEL` | `gpt-5` | Model for Copilot sessions |
-| `TOOL_ACL_PATH` | `tools_acl.yaml` | Path to YAML tool ACL file |
-| `AZURE_AI_FOUNDRY_RESOURCE_URL` | — | Foundry endpoint for BYOK mode |
-| `AZURE_AI_FOUNDRY_API_KEY` | — | API key for local dev (not for prod) |
-| `GITHUB_TOKEN` | — | GitHub PAT for Copilot SDK auth |
-| `AZURE_CLIENT_ID` | — | Managed Identity client ID (set by infra) |
-
-## Tool Access Control
-
-The `tools_acl.yaml` file controls which tools the agent can use. Key policies:
-
-- **Default deny** — only explicitly allowed operations are permitted
-- **Azure CLI** — `az` and `azd` commands are allowed
-- **MCP tools** — all MCP read tools allowed; delete operations denied
-- **Shell** — safe inspection commands allowed; destructive commands blocked
-- **URLs** — only Microsoft, Azure, and GitHub domains allowed
+| Variable | Required | Description |
+|----------|----------|-------------|
+| `GITHUB_TOKEN` | **Yes** | GitHub PAT for Copilot SDK authentication |
+| `COPILOT_MODEL` | No | Model deployment name (default: `gpt-4.1`) |
+| `TOOL_ACL_PATH` | No | Path to YAML ACL file (default: `tools_acl.yaml`) |
+| `AZURE_OPENAI_ENDPOINT` | Auto | Set by azd from Foundry project |
+| `AZURE_AI_PROJECT_ENDPOINT` | Auto | Set by azd from Foundry project |
+| `AZURE_AI_MODEL_DEPLOYMENT_NAME` | Auto | Set by azd from deployment config |
+| `APPLICATIONINSIGHTS_CONNECTION_STRING` | Auto | Set by azd for observability |
 
 ## Project Structure
 
 ```
 foundry-helper/
-├── main.py                  # Agent entry point
-├── agent.yaml               # AgentSchema definition (for azd ai agent)
+├── main.py                  # Agent entry point (CopilotAdapter)
+├── agent.yaml               # AgentSchema definition (hosted agent)
+├── azure.yaml               # azd service + infra configuration
+├── Dockerfile               # Container image (Python 3.12 + Node.js 20)
 ├── tools_acl.yaml           # Tool access control rules
-├── Dockerfile               # Container image definition
 ├── requirements.txt         # Python dependencies
-├── pyproject.toml           # Project metadata
-├── azure.yaml               # azd service configuration
+├── .dockerignore            # Docker build exclusions
 ├── .env.template            # Environment variable template
-├── .foundry/
-│   └── agent-metadata.yaml  # Foundry workspace metadata
 ├── scripts/
-│   └── install-skills.sh    # Azure Skills installer (used in Docker build)
-└── infra/
-    ├── main.bicep            # Subscription-scoped entry point
-    └── resources.bicep       # Resource definitions (ACR, ACA, KV, etc.)
+│   └── install-skills.sh    # Azure Skills installer (runs in Docker build)
+└── infra/                   # Bicep templates (azd ai agent pattern)
+    ├── main.bicep
+    ├── main.parameters.json
+    └── core/                # AI project, ACR, monitoring, etc.
 ```
 
-## agent.yaml (AgentSchema)
+## Key Files
 
-The `agent.yaml` follows the [AgentSchema](https://microsoft.github.io/AgentSchema/) spec — the declarative format used by `azd ai agent` and Microsoft Foundry:
+### agent.yaml
+Declares the hosted agent for Foundry using [AgentSchema](https://microsoft.github.io/AgentSchema/). Environment variables use `${VAR}` syntax — resolved from azd env at deploy time.
 
-```yaml
-name: foundry-helper
-kind: hosted
-protocols:
-  - protocol: responses
-    version: v1
-dockerfilePath: ./Dockerfile
-resources:
-  cpu: "1"
-  memory: 2Gi
-```
+### azure.yaml
+azd service config with `host: azure.ai.agent`. Controls container resources, model deployments, and startup command. Requires the `azure.ai.agents` extension.
 
-Deploy with the azd AI agent extension:
-```bash
-azd extension install azure.ai.agents
-azd ai agent init
-azd ai agent deploy
-```
+### Dockerfile
+Builds on `python:3.12-slim` with Node.js 20 (for MCP servers via npx). Copies source into `/app/user_agent/` (Foundry convention). Installs `azure-ai-agentserver-copilot` from source and bakes in Azure Skills.
+
+### tools_acl.yaml
+YAML-based security rules controlling which tools the Copilot SDK can execute. Default deny with explicit allows for `az`, `azd`, git, curl, jq, and safe inspection commands.
+
+## Tool Access Control
+
+The `tools_acl.yaml` gates every tool invocation:
+
+- **Default deny** — only explicitly allowed operations are permitted
+- **Azure CLI** — `az` and `azd` commands allowed for Foundry management
+- **MCP tools** — read tools allowed; delete operations denied
+- **Shell** — safe inspection commands only; destructive commands blocked
+- **URLs** — Microsoft, Azure, GitHub, and Python docs domains only
+
+## Troubleshooting
+
+| Issue | Solution |
+|-------|----------|
+| `azd ai agent invoke` returns no text | This is a known `azd` CLI display issue. Test with `curl` against the `/openai/responses` endpoint instead. |
+| `FOUNDRY_AGENT_ENDPOINT` conflict | Unset this shell variable if it points to another project: `unset FOUNDRY_AGENT_ENDPOINT` |
+| Remote build fails "write too long" | Ensure `.dockerignore` excludes `.git`, `.venv`, `infra`, etc. |
+| Container port mismatch | The adapter listens on port 8088 (via `DEFAULT_AD_PORT`). Don't change `EXPOSE` in Dockerfile. |
+| `azure-ai-agentserver-copilot` not on PyPI | Install from git source (see Dockerfile). |
 
 ## Based On
 
 - [azure-ai-agentserver-copilot](https://github.com/tonybaloney/azure-sdk-for-python/tree/agentserver-copilot/sdk/agentserver/azure-ai-agentserver-copilot) — Copilot SDK adapter for Foundry Agent Server
-- [microsoft/azure-skills](https://github.com/microsoft/azure-skills) — Azure Skills plugin with MCP servers
+- [microsoft/azure-skills](https://github.com/microsoft/azure-skills) — Azure Skills plugin (20+ skills + MCP servers)
+- [Azure-Samples/azd-ai-starter-basic](https://github.com/Azure-Samples/azd-ai-starter-basic) — azd AI agent starter template
+- [microsoft/AgentSchema](https://github.com/microsoft/AgentSchema) — Declarative agent YAML specification
