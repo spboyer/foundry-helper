@@ -1,0 +1,27 @@
+[project]
+name = "foundry-helper"
+version = "0.1.0"
+description = "A Foundry hosted agent powered by GitHub Copilot SDK with Azure Skills"
+requires-python = ">=3.11"
+authors = [
+  { name = "Shayne Boyer" },
+]
+license = "MIT"
+
+dependencies = [
+    "azure-ai-agentserver-copilot>=1.0.0b1",
+    "azure-identity",
+    "github-copilot-sdk>=0.1.29",
+    "PyYAML>=6.0",
+    "python-dotenv>=1.0.0",
+]
+
+[build-system]
+requires = ["setuptools>=69", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+lint.select = ["E", "F", "B", "I"]
+fix = false

@@ -1,0 +1,23 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/jongio/azd-app/main/schemas/v1.1/azure.yaml.json
+
+name: foundry-helper
+metadata:
+  template: azd-init
+
+services:
+  foundry-helper:
+    project: .
+    language: python
+    host: containerapp
+    command: python main.py
+    docker:
+      path: ./Dockerfile
+      context: .
+
+reqs:
+  - name: azd
+    minVersion: "1.23.0"
+  - name: git
+    minVersion: "2.0.0"
+  - name: docker
+  - name: python

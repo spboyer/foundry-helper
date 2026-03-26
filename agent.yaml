@@ -1,0 +1,30 @@
+name: foundry-helper
+kind: hosted
+description: >-
+  A Foundry management agent powered by GitHub Copilot SDK with Azure Skills.
+  Manages Foundry projects, models, agents, and evaluations via the Responses API.
+
+metadata:
+  tags:
+    - foundry
+    - copilot-sdk
+    - azure-skills
+    - hosted-agent
+  authors:
+    - shboyer
+
+protocols:
+  - protocol: responses
+    version: v1
+
+dockerfilePath: ./Dockerfile
+
+resources:
+  cpu: "1"
+  memory: 2Gi
+
+environmentVariables:
+  - name: COPILOT_MODEL
+    value: gpt-5
+  - name: TOOL_ACL_PATH
+    value: /app/tools_acl.yaml

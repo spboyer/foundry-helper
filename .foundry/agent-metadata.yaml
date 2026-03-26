@@ -1,0 +1,20 @@
+# Foundry Helper — Agent Metadata
+# See: https://github.com/microsoft/azure-skills/.github/plugins/azure-skills/skills/microsoft-foundry/references/agent-metadata-contract.md
+
+defaultEnvironment: dev
+
+environments:
+  dev:
+    # Azure AI Foundry project endpoint
+    # projectEndpoint: https://<account>.services.ai.azure.com/api/projects/<project>
+    projectEndpoint: ""
+
+    # Agent name in Foundry
+    agentName: foundry-helper
+
+    # Azure Container Registry for hosting the agent image
+    # azureContainerRegistry: <acr-name>.azurecr.io
+    azureContainerRegistry: ""
+
+    # Evaluation test cases (used by observe workflow)
+    testCases: []
