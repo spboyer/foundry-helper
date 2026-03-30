@@ -1,18 +1,19 @@
 """Heartbeat — Timer-triggered health check for the Foundry Helper agent.
 
-Runs every 30 seconds, invokes the deployed agent via the Foundry
-Responses API (same as the Foundry MCP agent_invoke tool), and logs
-health status with response time to Application Insights.
+Runs every 30 seconds, invokes the deployed agent via the Foundry MCP
+server at mcp.ai.azure.com, and logs health status with response time
+to Application Insights.
 """
 
 import json
 import logging
 import os
 import time
-import urllib.request
 
 import azure.functions as func
 from azure.identity import DefaultAzureCredential
+from mcp import ClientSession
+from mcp.client.streamable_http import streamablehttp_client
 
 app = func.FunctionApp()
 
@@ -22,7 +23,8 @@ logger = logging.getLogger("heartbeat")
 PROJECT_ENDPOINT = os.environ.get("AZURE_AI_PROJECT_ENDPOINT", "")
 AGENT_NAME = os.environ.get("AGENT_NAME", "foundry-helper")
 HEALTH_CHECK_PROMPT = "health check — respond with OK"
-COGNITIVE_SERVICES_SCOPE = "https://cognitiveservices.azure.com/.default"
+FOUNDRY_MCP_URL = "https://mcp.ai.azure.com"
+MCP_SCOPE = "https://ai.azure.com/.default"
 
 
 def _get_bearer_token() -> str:
@@ -31,31 +33,36 @@ def _get_bearer_token() -> str:
     credential = DefaultAzureCredential(
         managed_identity_client_id=client_id if client_id else None,
     )
-    return credential.get_token(COGNITIVE_SERVICES_SCOPE).token
+    return credential.get_token(MCP_SCOPE).token
 
 
-def _invoke_agent(token: str) -> dict:
-    """Call the Azure OpenAI Responses API to verify the model deployment is live."""
-    openai_endpoint = os.environ.get("AZURE_OPENAI_ENDPOINT", "").rstrip("/")
-    url = f"{openai_endpoint}/openai/responses?api-version=2025-03-01-preview"
-    body = json.dumps({
-        "model": "gpt-4.1",
-        "input": HEALTH_CHECK_PROMPT,
-        "stream": False,
-    }).encode()
+async def _invoke_via_mcp() -> str:
+    """Call the agent through the Foundry MCP server."""
+    token = _get_bearer_token()
+    headers = {"Authorization": f"Bearer {token}"}
 
-    req = urllib.request.Request(
-        url,
-        data=body,
-        headers={
-            "Content-Type": "application/json",
-            "Authorization": f"Bearer {token}",
-        },
-        method="POST",
-    )
+    async with streamablehttp_client(FOUNDRY_MCP_URL, headers=headers) as (
+        read_stream,
+        write_stream,
+        _,
+    ):
+        async with ClientSession(read_stream, write_stream) as session:
+            await session.initialize()
 
-    with urllib.request.urlopen(req, timeout=60) as resp:
-        return json.loads(resp.read().decode())
+            result = await session.call_tool(
+                "agent_invoke",
+                arguments={
+                    "projectEndpoint": PROJECT_ENDPOINT,
+                    "agentName": AGENT_NAME,
+                    "inputText": HEALTH_CHECK_PROMPT,
+                },
+            )
+
+            # Extract text from MCP tool result
+            for content in result.content:
+                if hasattr(content, "text"):
+                    return content.text
+            return ""
 
 
 @app.timer_trigger(
@@ -65,30 +72,36 @@ def _invoke_agent(token: str) -> dict:
 )
 def heartbeat(timer: func.TimerRequest) -> None:
     """Ping the Foundry Helper agent and log health status."""
+    import asyncio
+
     if timer.past_due:
         logger.warning("Heartbeat timer is past due — skipping this tick")
         return
 
     start = time.monotonic()
     try:
-        token = _get_bearer_token()
-        result = _invoke_agent(token)
+        reply_text = asyncio.run(_invoke_via_mcp())
         elapsed_ms = (time.monotonic() - start) * 1000
 
-        # Extract the assistant reply from the Responses API output
-        reply_text = ""
-        for item in result.get("output", []):
-            if item.get("type") == "message" and item.get("role") == "assistant":
-                for content in item.get("content", []):
-                    if content.get("type") == "output_text":
-                        reply_text = content.get("text", "")
-                        break
+        # Try to parse as JSON to get the agent reply
+        try:
+            data = json.loads(reply_text)
+            agent_reply = ""
+            for item in data.get("output", []):
+                if item.get("type") == "message" and item.get("role") == "assistant":
+                    for c in item.get("content", []):
+                        if c.get("type") == "output_text":
+                            agent_reply = c.get("text", "")
+                            break
+            reply_text = agent_reply or reply_text[:100]
+        except (json.JSONDecodeError, TypeError):
+            reply_text = reply_text[:100]
 
         logger.info(
             "HEALTHY | agent=%s | elapsed=%.0fms | reply=%s",
             AGENT_NAME,
             elapsed_ms,
-            reply_text[:100],
+            reply_text,
         )
 
     except Exception as exc:
