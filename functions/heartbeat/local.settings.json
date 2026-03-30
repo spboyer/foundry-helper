@@ -1,0 +1,9 @@
+{
+  "IsEncrypted": false,
+  "Values": {
+    "AzureWebJobsStorage": "UseDevelopmentStorage=true",
+    "FUNCTIONS_WORKER_RUNTIME": "python",
+    "AZURE_AI_PROJECT_ENDPOINT": "",
+    "AGENT_NAME": "foundry-helper"
+  }
+}

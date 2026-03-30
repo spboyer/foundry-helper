@@ -40,6 +40,9 @@
       },
       "enableHostedAgents": {
         "value": "${ENABLE_HOSTED_AGENTS=false}"
+      },
+      "enableHeartbeat": {
+        "value": "${ENABLE_HEARTBEAT=true}"
       }
     }
 }

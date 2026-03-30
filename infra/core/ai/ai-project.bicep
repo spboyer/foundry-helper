@@ -286,6 +286,7 @@ output aiServicesProjectName string = aiAccount::project.name
 output aiServicesPrincipalId string = aiAccount.identity.principalId
 output projectName string = aiAccount::project.name
 output APPLICATIONINSIGHTS_CONNECTION_STRING string = applicationInsights.outputs.connectionString
+output applicationInsightsName string = applicationInsights.outputs.name
 
 // Grouped dependent resources outputs
 output dependentResources object = {

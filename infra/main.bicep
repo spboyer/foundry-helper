@@ -84,6 +84,9 @@ param enableHostedAgents bool
 @description('Enable monitoring for the AI project')
 param enableMonitoring bool = true
 
+@description('Enable the heartbeat Function App for agent health checks')
+param enableHeartbeat bool = true
+
 // Tags that should be applied to all resources.
 // 
 // Note that 'azd-service-name' tags should be applied separately to service host resources.
@@ -92,6 +95,11 @@ param enableMonitoring bool = true
 var tags = {
   'azd-env-name': environmentName
 }
+
+var abbrs = loadJsonContent('./abbreviations.json')
+var resourceToken = toLower(uniqueString(subscription().id, environmentName, location))
+var functionAppName = '${abbrs.webSitesFunctions}heartbeat-${resourceToken}'
+var deploymentStorageContainerName = 'app-package-${take(functionAppName, 32)}-${take(toLower(uniqueString(functionAppName, resourceToken)), 7)}'
 
 // Check if resource group exists and create it if it doesn't
 resource rg 'Microsoft.Resources/resourceGroups@2021-04-01' = {
@@ -129,6 +137,113 @@ module aiProject 'core/ai/ai-project.bicep' = {
   }
 }
 
+// ── Heartbeat Function App ──────────────────────────────────────────────────
+
+// User-assigned managed identity for the Function App
+module heartbeatIdentity 'br/public:avm/res/managed-identity/user-assigned-identity:0.4.1' = if (enableHeartbeat) {
+  name: 'heartbeatIdentity'
+  scope: rg
+  params: {
+    location: location
+    tags: tags
+    name: '${abbrs.managedIdentityUserAssignedIdentities}heartbeat-${resourceToken}'
+  }
+}
+
+// Storage account dedicated to the Function App
+module heartbeatStorage 'br/public:avm/res/storage/storage-account:0.14.3' = if (enableHeartbeat) {
+  name: 'heartbeatStorage'
+  scope: rg
+  params: {
+    name: '${abbrs.storageStorageAccounts}hb${resourceToken}'
+    location: location
+    tags: tags
+    kind: 'StorageV2'
+    skuName: 'Standard_LRS'
+    allowBlobPublicAccess: false
+    allowSharedKeyAccess: false
+    publicNetworkAccess: 'Enabled'
+    networkAcls: {
+      bypass: 'AzureServices'
+      defaultAction: 'Allow'
+    }
+    blobServices: {
+      containers: [
+        { name: deploymentStorageContainerName }
+      ]
+    }
+  }
+}
+
+// Flex Consumption App Service Plan
+module heartbeatPlan 'br/public:avm/res/web/serverfarm:0.1.1' = if (enableHeartbeat) {
+  name: 'heartbeatPlan'
+  scope: rg
+  params: {
+    name: '${abbrs.webServerFarms}heartbeat-${resourceToken}'
+    location: location
+    tags: tags
+    kind: 'FunctionApp'
+    sku: {
+      tier: 'FlexConsumption'
+      name: 'FC1'
+    }
+    reserved: true
+  }
+}
+
+// The Function App itself
+module heartbeatFunction 'core/function/heartbeat.bicep' = if (enableHeartbeat) {
+  name: 'heartbeatFunction'
+  scope: rg
+  params: {
+    name: functionAppName
+    location: location
+    tags: tags
+    applicationInsightsName: aiProject.outputs.applicationInsightsName
+    appServicePlanId: heartbeatPlan.outputs.resourceId
+    storageAccountName: heartbeatStorage.outputs.name
+    deploymentStorageContainerName: deploymentStorageContainerName
+    identityId: heartbeatIdentity.outputs.resourceId
+    identityClientId: heartbeatIdentity.outputs.clientId
+    appSettings: {
+      AZURE_CLIENT_ID: heartbeatIdentity.outputs.clientId
+      AZURE_AI_PROJECT_ENDPOINT: aiProject.outputs.AZURE_AI_PROJECT_ENDPOINT
+      AGENT_NAME: 'foundry-helper'
+    }
+  }
+  dependsOn: [
+    heartbeatRbac
+  ]
+}
+
+// RBAC for the Function App managed identity
+module heartbeatRbac 'core/function/rbac.bicep' = if (enableHeartbeat) {
+  name: 'heartbeatRbac'
+  scope: rg
+  params: {
+    storageAccountName: heartbeatStorage.outputs.name
+    appInsightsName: aiProject.outputs.applicationInsightsName
+    managedIdentityPrincipalId: heartbeatIdentity.outputs.principalId
+    userIdentityPrincipalId: principalId
+    allowUserIdentityPrincipal: !empty(principalId)
+  }
+}
+
+// Cognitive Services User role on the AI account so the function can invoke the agent
+module heartbeatCogServicesRole 'br/public:avm/ptn/authorization/resource-role-assignment:0.1.1' = if (enableHeartbeat) {
+  name: 'heartbeatCogServicesRole'
+  scope: rg
+  params: {
+    principalId: heartbeatIdentity.outputs.principalId
+    resourceId: aiProject.outputs.accountId
+    roleDefinitionId: 'a97b65f3-24c7-4388-baec-2e87135dc908' // Cognitive Services User
+    principalType: 'ServicePrincipal'
+  }
+}
+
+// ── Outputs ─────────────────────────────────────────────────────────────────
+
 // Resources
 output AZURE_RESOURCE_GROUP string = resourceGroupName
 output AZURE_AI_ACCOUNT_ID string = aiProject.outputs.accountId
@@ -165,4 +280,8 @@ output AZURE_AI_SEARCH_SERVICE_NAME string = aiProject.outputs.dependentResource
 // Azure Storage
 output AZURE_STORAGE_CONNECTION_NAME string = aiProject.outputs.dependentResources.storage.connectionName
 output AZURE_STORAGE_ACCOUNT_NAME string = aiProject.outputs.dependentResources.storage.accountName
+
+// Heartbeat Function App
+output AZURE_FUNCTION_APP_NAME string = enableHeartbeat ? heartbeatFunction.outputs.SERVICE_HEARTBEAT_NAME : ''
+output AZURE_FUNCTION_APP_URI string = enableHeartbeat ? heartbeatFunction.outputs.SERVICE_HEARTBEAT_URI : ''
 

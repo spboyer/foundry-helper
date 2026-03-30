@@ -28,6 +28,10 @@ services:
                     capacity: 10
                     name: GlobalStandard
             startupCommand: python main.py
+    heartbeat:
+        project: ./functions/heartbeat
+        host: function
+        language: python
 infra:
     provider: bicep
     path: ./infra
