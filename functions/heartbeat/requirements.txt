@@ -1,3 +1,2 @@
 azure-functions
 azure-identity
-mcp
