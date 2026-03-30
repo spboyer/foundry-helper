@@ -1,10 +1,11 @@
 """Heartbeat — Timer-triggered health check for the Foundry Helper agent.
 
-Runs every 30 seconds, invokes the deployed agent via the Foundry MCP
-server using the Python Copilot SDK, and logs health status with
-response time to Application Insights.
+Runs every 30 seconds, invokes the deployed agent via the Copilot SDK
+using BYOK with managed identity bearer tokens, and logs health status
+with response time to Application Insights.
 """
 
+import asyncio
 import logging
 import os
 import time
@@ -17,44 +18,50 @@ app = func.FunctionApp()
 logger = logging.getLogger("heartbeat")
 
 # Environment-driven configuration (no hardcoded endpoints)
-PROJECT_ENDPOINT = os.environ.get("AZURE_AI_PROJECT_ENDPOINT", "")
+AZURE_OPENAI_ENDPOINT = os.environ.get("AZURE_OPENAI_ENDPOINT", "")
 AGENT_NAME = os.environ.get("AGENT_NAME", "foundry-helper")
+MODEL = os.environ.get("COPILOT_MODEL", "gpt-4.1")
 HEALTH_CHECK_PROMPT = "health check — respond with OK"
+COGNITIVE_SERVICES_SCOPE = "https://cognitiveservices.azure.com/.default"
 
 
-def _get_access_token() -> str:
-    """Obtain a bearer token for the Foundry API via managed identity / CLI."""
+def _get_bearer_token() -> str:
+    """Obtain a bearer token for Azure AI via managed identity / CLI."""
     client_id = os.environ.get("AZURE_CLIENT_ID", "")
     credential = DefaultAzureCredential(
         managed_identity_client_id=client_id if client_id else None,
     )
-    token = credential.get_token("https://cognitiveservices.azure.com/.default")
-    return token.token
+    return credential.get_token(COGNITIVE_SERVICES_SCOPE).token
 
 
-def _invoke_agent(token: str) -> dict:
-    """Call the Foundry Responses API to invoke the agent."""
-    import json
-    import urllib.request
+async def _check_agent() -> str:
+    """Create a Copilot SDK session and send a health-check prompt."""
+    from copilot import CopilotClient, ProviderConfig, SessionConfig
 
-    url = f"{PROJECT_ENDPOINT}/agents/{AGENT_NAME}/responses"
-    body = json.dumps({
-        "input": HEALTH_CHECK_PROMPT,
-        "stream": False,
-    }).encode()
+    token = _get_bearer_token()
+    base_url = f"{AZURE_OPENAI_ENDPOINT.rstrip('/')}/openai/v1/"
 
-    req = urllib.request.Request(
-        url,
-        data=body,
-        headers={
-            "Content-Type": "application/json",
-            "Authorization": f"Bearer {token}",
-        },
-        method="POST",
-    )
+    client = CopilotClient()
+    await client.start()
 
-    with urllib.request.urlopen(req, timeout=30) as resp:
-        return json.loads(resp.read().decode())
+    try:
+        session = await client.create_session(
+            SessionConfig(
+                model=MODEL,
+                provider=ProviderConfig(
+                    type="openai",
+                    base_url=base_url,
+                    bearer_token=token,
+                    wire_api="responses",
+                ),
+            )
+        )
+
+        response = await session.send_and_wait({"prompt": HEALTH_CHECK_PROMPT})
+        await session.disconnect()
+        return response.data.content if response else ""
+    finally:
+        await client.stop()
 
 
 @app.timer_trigger(
@@ -70,20 +77,8 @@ def heartbeat(timer: func.TimerRequest) -> None:
 
     start = time.monotonic()
     try:
-        token = _get_access_token()
-        result = _invoke_agent(token)
-
+        reply_text = asyncio.run(_check_agent())
         elapsed_ms = (time.monotonic() - start) * 1000
-
-        # Extract the assistant reply from the Responses API output
-        output_items = result.get("output", [])
-        reply_text = ""
-        for item in output_items:
-            if item.get("type") == "message" and item.get("role") == "assistant":
-                for content in item.get("content", []):
-                    if content.get("type") == "output_text":
-                        reply_text = content.get("text", "")
-                        break
 
         logger.info(
             "HEALTHY | agent=%s | elapsed=%.0fms | reply=%s",

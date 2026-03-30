@@ -3,7 +3,8 @@
   "Values": {
     "AzureWebJobsStorage": "UseDevelopmentStorage=true",
     "FUNCTIONS_WORKER_RUNTIME": "python",
-    "AZURE_AI_PROJECT_ENDPOINT": "",
+    "AZURE_OPENAI_ENDPOINT": "",
+    "COPILOT_MODEL": "gpt-4.1",
     "AGENT_NAME": "foundry-helper"
   }
 }
