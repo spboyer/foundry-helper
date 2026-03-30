@@ -24,7 +24,10 @@ HEALTH_CHECK_PROMPT = "health check — respond with OK"
 
 def _get_access_token() -> str:
     """Obtain a bearer token for the Foundry API via managed identity / CLI."""
-    credential = DefaultAzureCredential()
+    client_id = os.environ.get("AZURE_CLIENT_ID", "")
+    credential = DefaultAzureCredential(
+        managed_identity_client_id=client_id if client_id else None,
+    )
     token = credential.get_token("https://cognitiveservices.azure.com/.default")
     return token.token
 
