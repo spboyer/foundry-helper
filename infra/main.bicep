@@ -87,6 +87,10 @@ param enableMonitoring bool = true
 @description('Enable the heartbeat Function App for agent health checks')
 param enableHeartbeat bool = true
 
+@secure()
+@description('GitHub PAT for Copilot SDK authentication')
+param githubToken string = ''
+
 // Tags that should be applied to all resources.
 // 
 // Note that 'azd-service-name' tags should be applied separately to service host resources.
@@ -212,6 +216,7 @@ module heartbeatFunction 'core/function/heartbeat.bicep' = if (enableHeartbeat) 
       AZURE_OPENAI_ENDPOINT: aiProject.outputs.AZURE_OPENAI_ENDPOINT
       COPILOT_MODEL: 'gpt-4.1'
       AGENT_NAME: 'foundry-helper'
+      GITHUB_TOKEN: githubToken
     }
   }
   dependsOn: [

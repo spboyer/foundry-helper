@@ -36,7 +36,7 @@ def _get_bearer_token() -> str:
 
 async def _check_agent() -> str:
     """Create a Copilot SDK session and send a health-check prompt."""
-    from copilot import CopilotClient, ProviderConfig, SessionConfig
+    from copilot import CopilotClient
 
     token = _get_bearer_token()
     base_url = f"{AZURE_OPENAI_ENDPOINT.rstrip('/')}/openai/v1/"
@@ -45,17 +45,15 @@ async def _check_agent() -> str:
     await client.start()
 
     try:
-        session = await client.create_session(
-            SessionConfig(
-                model=MODEL,
-                provider=ProviderConfig(
-                    type="openai",
-                    base_url=base_url,
-                    bearer_token=token,
-                    wire_api="responses",
-                ),
-            )
-        )
+        session = await client.create_session({
+            "model": MODEL,
+            "provider": {
+                "type": "openai",
+                "base_url": base_url,
+                "bearer_token": token,
+                "wire_api": "responses",
+            },
+        })
 
         response = await session.send_and_wait({"prompt": HEALTH_CHECK_PROMPT})
         await session.disconnect()
