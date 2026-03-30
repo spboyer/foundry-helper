@@ -209,6 +209,7 @@ module heartbeatFunction 'core/function/heartbeat.bicep' = if (enableHeartbeat) 
     appSettings: {
       AZURE_CLIENT_ID: heartbeatIdentity.outputs.clientId
       AZURE_AI_PROJECT_ENDPOINT: aiProject.outputs.AZURE_AI_PROJECT_ENDPOINT
+      AZURE_OPENAI_ENDPOINT: aiProject.outputs.AZURE_OPENAI_ENDPOINT
       AGENT_NAME: 'foundry-helper'
     }
   }
