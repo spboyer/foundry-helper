@@ -45,7 +45,7 @@ async def _check_agent() -> str:
     await client.start()
 
     try:
-        session = await client.create_session({
+        session = await client.create_session(config={
             "model": MODEL,
             "provider": {
                 "type": "openai",
