@@ -1,14 +1,16 @@
 """Heartbeat — Timer-triggered health check for the Foundry Helper agent.
 
-Runs every 30 seconds, invokes the deployed agent via the Copilot SDK
-using BYOK with managed identity bearer tokens, and logs health status
-with response time to Application Insights.
+Runs every 30 seconds, invokes the deployed agent via the Foundry
+Responses API (same as the Foundry MCP agent_invoke tool), and logs
+health status with response time to Application Insights.
 """
 
 import asyncio
+import json
 import logging
 import os
 import time
+import urllib.request
 
 import azure.functions as func
 from azure.identity import DefaultAzureCredential
@@ -17,16 +19,15 @@ app = func.FunctionApp()
 
 logger = logging.getLogger("heartbeat")
 
-# Environment-driven configuration (no hardcoded endpoints)
-AZURE_OPENAI_ENDPOINT = os.environ.get("AZURE_OPENAI_ENDPOINT", "")
+# Environment-driven configuration
+PROJECT_ENDPOINT = os.environ.get("AZURE_AI_PROJECT_ENDPOINT", "")
 AGENT_NAME = os.environ.get("AGENT_NAME", "foundry-helper")
-MODEL = os.environ.get("COPILOT_MODEL", "gpt-4.1")
 HEALTH_CHECK_PROMPT = "health check — respond with OK"
 COGNITIVE_SERVICES_SCOPE = "https://cognitiveservices.azure.com/.default"
 
 
 def _get_bearer_token() -> str:
-    """Obtain a bearer token for Azure AI via managed identity / CLI."""
+    """Obtain a bearer token via managed identity / CLI."""
     client_id = os.environ.get("AZURE_CLIENT_ID", "")
     credential = DefaultAzureCredential(
         managed_identity_client_id=client_id if client_id else None,
@@ -34,35 +35,26 @@ def _get_bearer_token() -> str:
     return credential.get_token(COGNITIVE_SERVICES_SCOPE).token
 
 
-async def _check_agent() -> str:
-    """Create a Copilot SDK session and send a health-check prompt."""
-    from copilot import CopilotClient
-    from copilot.types import PermissionHandler
+def _invoke_agent(token: str) -> dict:
+    """Call the Foundry Responses API — same endpoint the Foundry MCP uses."""
+    url = f"{PROJECT_ENDPOINT}/agents/{AGENT_NAME}/responses"
+    body = json.dumps({
+        "input": HEALTH_CHECK_PROMPT,
+        "stream": False,
+    }).encode()
 
-    token = _get_bearer_token()
+    req = urllib.request.Request(
+        url,
+        data=body,
+        headers={
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {token}",
+        },
+        method="POST",
+    )
 
-    client = CopilotClient()
-    await client.start()
-
-    try:
-        session = await client.create_session(
-            on_permission_request=PermissionHandler.approve_all,
-            model=MODEL,
-            provider={
-                "type": "azure",
-                "base_url": AZURE_OPENAI_ENDPOINT.rstrip("/"),
-                "bearer_token": token,
-                "azure": {
-                    "api_version": "2025-03-01-preview",
-                },
-            },
-        )
-
-        response = await session.send_and_wait({"prompt": HEALTH_CHECK_PROMPT})
-        await session.disconnect()
-        return response.data.content if response else ""
-    finally:
-        await client.stop()
+    with urllib.request.urlopen(req, timeout=60) as resp:
+        return json.loads(resp.read().decode())
 
 
 @app.timer_trigger(
@@ -78,8 +70,18 @@ def heartbeat(timer: func.TimerRequest) -> None:
 
     start = time.monotonic()
     try:
-        reply_text = asyncio.run(_check_agent())
+        token = _get_bearer_token()
+        result = _invoke_agent(token)
         elapsed_ms = (time.monotonic() - start) * 1000
+
+        # Extract the assistant reply from the Responses API output
+        reply_text = ""
+        for item in result.get("output", []):
+            if item.get("type") == "message" and item.get("role") == "assistant":
+                for content in item.get("content", []):
+                    if content.get("type") == "output_text":
+                        reply_text = content.get("text", "")
+                        break
 
         logger.info(
             "HEALTHY | agent=%s | elapsed=%.0fms | reply=%s",

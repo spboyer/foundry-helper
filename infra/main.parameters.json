@@ -43,9 +43,6 @@
       },
       "enableHeartbeat": {
         "value": "${ENABLE_HEARTBEAT=true}"
-      },
-      "githubToken": {
-        "value": "${GITHUB_TOKEN}"
       }
     }
 }
