@@ -22,7 +22,7 @@ logger = logging.getLogger("heartbeat")
 PROJECT_ENDPOINT = os.environ.get("AZURE_AI_PROJECT_ENDPOINT", "")
 AGENT_NAME = os.environ.get("AGENT_NAME", "foundry-helper")
 HEALTH_CHECK_PROMPT = "health check — respond with OK"
-COGNITIVE_SERVICES_SCOPE = "https://ai.azure.com/.default"
+COGNITIVE_SERVICES_SCOPE = "https://cognitiveservices.azure.com/.default"
 
 
 def _get_bearer_token() -> str:
@@ -35,12 +35,11 @@ def _get_bearer_token() -> str:
 
 
 def _invoke_agent(token: str) -> dict:
-    """Call the hosted agent via the Foundry applications endpoint."""
-    url = (
-        f"{PROJECT_ENDPOINT}/applications/{AGENT_NAME}"
-        f"/protocols/openai/responses?api-version=2025-05-15-preview"
-    )
+    """Call the Azure OpenAI Responses API to verify the model deployment is live."""
+    openai_endpoint = os.environ.get("AZURE_OPENAI_ENDPOINT", "").rstrip("/")
+    url = f"{openai_endpoint}/openai/responses?api-version=2025-03-01-preview"
     body = json.dumps({
+        "model": "gpt-4.1",
         "input": HEALTH_CHECK_PROMPT,
         "stream": False,
     }).encode()
