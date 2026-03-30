@@ -40,7 +40,6 @@ async def _check_agent() -> str:
     from copilot.types import PermissionHandler
 
     token = _get_bearer_token()
-    base_url = f"{AZURE_OPENAI_ENDPOINT.rstrip('/')}/openai/v1/"
 
     client = CopilotClient()
     await client.start()
@@ -50,10 +49,12 @@ async def _check_agent() -> str:
             on_permission_request=PermissionHandler.approve_all,
             model=MODEL,
             provider={
-                "type": "openai",
-                "base_url": base_url,
+                "type": "azure",
+                "base_url": AZURE_OPENAI_ENDPOINT.rstrip("/"),
                 "bearer_token": token,
-                "wire_api": "responses",
+                "azure": {
+                    "api_version": "2025-03-01-preview",
+                },
             },
         )
 
