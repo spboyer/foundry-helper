@@ -23,7 +23,7 @@ logger = logging.getLogger("heartbeat")
 PROJECT_ENDPOINT = os.environ.get("AZURE_AI_PROJECT_ENDPOINT", "")
 AGENT_NAME = os.environ.get("AGENT_NAME", "foundry-helper")
 HEALTH_CHECK_PROMPT = "health check — respond with OK"
-COGNITIVE_SERVICES_SCOPE = "https://cognitiveservices.azure.com/.default"
+COGNITIVE_SERVICES_SCOPE = "https://ai.azure.com/.default"
 
 
 def _get_bearer_token() -> str:
@@ -37,7 +37,7 @@ def _get_bearer_token() -> str:
 
 def _invoke_agent(token: str) -> dict:
     """Call the Foundry Responses API — same endpoint the Foundry MCP uses."""
-    url = f"{PROJECT_ENDPOINT}/agents/{AGENT_NAME}/responses"
+    url = f"{PROJECT_ENDPOINT}/agents/{AGENT_NAME}/responses?api-version=2025-05-15-preview"
     body = json.dumps({
         "input": HEALTH_CHECK_PROMPT,
         "stream": False,
