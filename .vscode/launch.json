@@ -1,0 +1,31 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Attach to Heartbeat Function",
+      "type": "debugpy",
+      "request": "attach",
+      "connect": {
+        "host": "localhost",
+        "port": 9091
+      },
+      "preLaunchTask": "heartbeat: start"
+    },
+    {
+      "name": "Debug Agent",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${workspaceFolder}/main.py",
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "preLaunchTask": "agent: install deps"
+    }
+  ],
+  "compounds": [
+    {
+      "name": "Start All Services",
+      "configurations": [],
+      "preLaunchTask": "start all services"
+    }
+  ]
+}

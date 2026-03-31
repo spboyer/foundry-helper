@@ -1,0 +1,105 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "azurite: start",
+      "type": "shell",
+      "command": "azurite --silent --location /tmp/azurite --debug /tmp/azurite/debug.log",
+      "isBackground": true,
+      "problemMatcher": {
+        "pattern": {
+          "regexp": "^$"
+        },
+        "background": {
+          "activeOnStart": true,
+          "beginsPattern": "^Azurite",
+          "endsPattern": "^Azurite.+successfully"
+        }
+      },
+      "presentation": {
+        "group": "services",
+        "reveal": "silent"
+      }
+    },
+    {
+      "label": "agent: install deps",
+      "type": "shell",
+      "command": "source .venv/bin/activate && uv pip install --prerelease=allow -q -r requirements.txt 'azure-ai-agentserver-copilot @ git+https://github.com/tonybaloney/azure-sdk-for-python.git@agentserver-copilot#subdirectory=sdk/agentserver/azure-ai-agentserver-copilot'",
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "presentation": {
+        "reveal": "silent"
+      }
+    },
+    {
+      "label": "agent: start",
+      "type": "shell",
+      "command": "source .venv/bin/activate && python main.py",
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "isBackground": true,
+      "problemMatcher": {
+        "pattern": {
+          "regexp": "^$"
+        },
+        "background": {
+          "activeOnStart": true,
+          "beginsPattern": "Starting Foundry Helper",
+          "endsPattern": "Uvicorn running"
+        }
+      },
+      "dependsOn": ["agent: install deps"],
+      "presentation": {
+        "group": "services",
+        "reveal": "always"
+      }
+    },
+    {
+      "label": "heartbeat: install deps",
+      "type": "shell",
+      "command": "[ ! -d .venv ] && uv venv || true && source .venv/bin/activate && uv pip install -q -r requirements.txt",
+      "options": {
+        "cwd": "${workspaceFolder}/functions/heartbeat"
+      },
+      "presentation": {
+        "reveal": "silent"
+      }
+    },
+    {
+      "label": "heartbeat: start",
+      "type": "shell",
+      "command": "func start",
+      "options": {
+        "cwd": "${workspaceFolder}/functions/heartbeat"
+      },
+      "isBackground": true,
+      "problemMatcher": {
+        "pattern": {
+          "regexp": "^$"
+        },
+        "background": {
+          "activeOnStart": true,
+          "beginsPattern": "Azure Functions Core Tools",
+          "endsPattern": "Worker process started"
+        }
+      },
+      "dependsOn": ["azurite: start", "heartbeat: install deps"],
+      "presentation": {
+        "group": "services",
+        "reveal": "always"
+      }
+    },
+    {
+      "label": "start all services",
+      "dependsOn": ["agent: start", "heartbeat: start"],
+      "dependsOrder": "parallel",
+      "group": {
+        "kind": "build",
+        "isDefault": true
+      },
+      "problemMatcher": []
+    }
+  ]
+}
