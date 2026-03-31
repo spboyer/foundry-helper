@@ -4,7 +4,7 @@
     {
       "label": "azurite: start",
       "type": "shell",
-      "command": "azurite --silent --location /tmp/azurite --debug /tmp/azurite/debug.log",
+      "command": "lsof -ti :10000 | xargs -r kill 2>/dev/null; azurite --silent --location /tmp/azurite --debug /tmp/azurite/debug.log",
       "isBackground": true,
       "problemMatcher": {
         "pattern": {
@@ -35,7 +35,7 @@
     {
       "label": "agent: start",
       "type": "shell",
-      "command": "source .venv/bin/activate && python main.py",
+      "command": "lsof -ti :8088 | xargs -r kill 2>/dev/null; source .venv/bin/activate && source .env 2>/dev/null; python main.py",
       "options": {
         "cwd": "${workspaceFolder}"
       },
@@ -70,7 +70,7 @@
     {
       "label": "heartbeat: start",
       "type": "shell",
-      "command": "func start",
+      "command": "lsof -ti :7071 | xargs -r kill 2>/dev/null; func start",
       "options": {
         "cwd": "${workspaceFolder}/functions/heartbeat"
       },
