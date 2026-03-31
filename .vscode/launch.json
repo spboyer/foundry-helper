@@ -2,6 +2,15 @@
   "version": "0.2.0",
   "configurations": [
     {
+      "name": "Debug Agent",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${workspaceFolder}/main.py",
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "preLaunchTask": "agent: install deps"
+    },
+    {
       "name": "Attach to Heartbeat Function",
       "type": "debugpy",
       "request": "attach",
@@ -12,20 +21,23 @@
       "preLaunchTask": "heartbeat: start"
     },
     {
-      "name": "Debug Agent",
-      "type": "debugpy",
+      "name": "Start All Services",
+      "type": "node",
       "request": "launch",
-      "program": "${workspaceFolder}/main.py",
-      "cwd": "${workspaceFolder}",
-      "console": "integratedTerminal",
-      "preLaunchTask": "agent: install deps"
+      "program": "",
+      "preLaunchTask": "start all services",
+      "presentation": {
+        "hidden": false,
+        "group": "",
+        "order": 1
+      }
     }
   ],
   "compounds": [
     {
-      "name": "Start All Services",
-      "configurations": [],
-      "preLaunchTask": "start all services"
+      "name": "Debug Agent + Heartbeat",
+      "configurations": ["Debug Agent", "Attach to Heartbeat Function"],
+      "preLaunchTask": "azurite: start"
     }
   ]
 }
